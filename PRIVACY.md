@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 5 November 2026_
+_Last updated: 28 December 2026_
 
 AttendTrack is an offline-first attendance tracker. This policy explains what data the app
 handles. The app has no accounts, no ads and no analytics or tracking SDKs.
@@ -14,13 +14,17 @@ The developer cannot see this data.
 | Feature | What is sent | To whom |
 |---|---|---|
 | **AI Assistant** | Your question plus a summary of your attendance, timetable and faculty | Google Gemini API (`generativelanguage.googleapis.com`), using your own API key. Subject to [Google's privacy policy](https://policies.google.com/privacy). |
-| **Cloud backup / restore** | Your exported backup data | The configured backup endpoint, only when you tap backup |
+| **Timetable scanner** | The timetable picture you choose, plus the section and group you type | Google Gemini API, using your own API key. Nothing is sent until you pick a picture. |
+| **Restore from a link** | Nothing about you; the app downloads the backup from the address you enter | That address |
 | **JSON / PDF export** | Nothing is uploaded | Files are saved on your device and shared only where you choose |
 
-If you never use the AI Assistant or cloud backup, the app does not transmit your data.
+Backups made with the backup button stay on your device.
+
+If you never use the AI Assistant, the timetable scanner or restore from a link, the app does not transmit your data.
 
 ## Permissions
-- **Internet / network state**: AI Assistant and cloud backup.
+- **Internet / network state**: AI Assistant, timetable scanner and restore from a link.
+- **Camera**: not requested. "Take a photo" opens your phone's own camera app.
 - **Notifications, exact alarms, boot completed**: class reminders and end-of-day prompts, restored after reboot.
 - **Vibrate**: haptic feedback.
 

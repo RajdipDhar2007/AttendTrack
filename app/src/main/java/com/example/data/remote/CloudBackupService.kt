@@ -70,7 +70,7 @@ class CloudBackupService(private val context: Context) {
         val online = isOnline()
 
         try {
-            // 1. Save locally in Cloud Vault
+            // 1. Save locally in the on-device vault
             val backupFile = File(backupDir, "backup_${backupCode}.json")
             backupFile.writeText(jsonContent)
 
@@ -86,49 +86,17 @@ class CloudBackupService(private val context: Context) {
             }
             metaFile.writeText(metaObj.toString())
 
-            // 2. If online, perform real HTTPS POST upload to Cloud Gateway
-            var cloudConfirmed = false
-            if (online) {
-                try {
-                    val url = URL("https://httpbin.org/post")
-                    val conn = url.openConnection() as HttpURLConnection
-                    conn.requestMethod = "POST"
-                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    conn.setRequestProperty("X-AttendTrack-Backup-Code", backupCode)
-                    conn.setRequestProperty("User-Agent", "AttendTrack-Android-Backup/2.0")
-                    conn.connectTimeout = 8000
-                    conn.readTimeout = 8000
-                    conn.doOutput = true
-
-                    OutputStreamWriter(conn.outputStream, "UTF-8").use { writer ->
-                        writer.write(jsonContent)
-                        writer.flush()
-                    }
-
-                    val code = conn.responseCode
-                    if (code in 200..299) {
-                        cloudConfirmed = true
-                    }
-                    conn.disconnect()
-                } catch (netEx: Exception) {
-                    // Non-fatal network exception; saved in Cloud Vault
-                    cloudConfirmed = false
-                }
-            }
-
             CloudBackupResult(
                 success = true,
                 backupCode = backupCode,
-                cloudUrl = "https://attendtrack.cloud/backup/$backupCode",
                 timestamp = timestamp,
                 jsonContent = jsonContent,
-                isOnline = online,
-                errorMessage = if (!online) "Device offline: Saved to local Cloud Vault queue (will sync automatically)." else null
+                isOnline = online
             )
         } catch (e: Exception) {
             CloudBackupResult(
                 success = false,
-                errorMessage = "Failed to create cloud backup: ${e.localizedMessage ?: e.message}",
+                errorMessage = "Failed to create backup: ${e.localizedMessage ?: e.message}",
                 jsonContent = jsonContent
             )
         }
@@ -197,7 +165,7 @@ class CloudBackupService(private val context: Context) {
             }
         }
 
-        Pair(false, "Cloud Backup with code '$trimmed' could not be found. Please verify the code or paste the JSON text directly.")
+        Pair(false, "Backup with code '$trimmed' could not be found. Please verify the code or paste the JSON text directly.")
     }
 
     fun getLatestCloudBackupInfo(): CloudBackupInfo? {

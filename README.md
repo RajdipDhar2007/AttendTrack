@@ -58,6 +58,10 @@
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/ai-copilot-chat.jpg" width="230" alt="AI Copilot chat"/> | <img src="docs/screenshots/ai-copilot-faculty.jpg" width="230" alt="AI Copilot faculty answer"/> | <img src="docs/screenshots/import-export.jpg" width="230" alt="JSON import and export"/> |
 
+| AI Timetable Scanner | Syllabus Complete |
+|:---:|:---:|
+| <img src="docs/screenshots/timetable-scanner.jpg" width="230" alt="Timetable scanner"/> | <img src="docs/screenshots/syllabus-complete.jpg" width="230" alt="Subject marked syllabus complete"/> |
+
 <sub>More details on each image in <a href="docs/screenshots">docs/screenshots</a>.</sub>
 
 </div>
@@ -90,6 +94,8 @@
 - **What-If Simulator**: slide attend/skip and watch the result animate
 
 ### 📚 Academics
+- **AI timetable scanner**: one screenshot becomes your whole weekly timetable
+- **Syllabus complete**: finish a subject and its classes and reminders stop from that day
 - Weekly timetable with teachers, rooms and labs
 - Exam countdown and scheduler
 - Study planner with goals and sessions
@@ -114,13 +120,14 @@
 ### 🔔 Reminders & 💾 Data
 - Class and end-of-day alarms, markable from the notification, restored after reboot
 - Local-first Room database that works offline
-- JSON export/import, cloud backup and restore, JSON timetable import
+- JSON export/import, on-device backup and restore, JSON timetable import
 - **PDF export**: a printable attendance report (summary, subject-wise table and full class log) from Settings
 - **Home-screen widget**: overall %, safe bunks or classes needed, updated live as you mark classes
 
 ### 🚀 First launch & importing your timetable
 - A fresh install opens the **onboarding / login page** first, where you enter your own details. No demo data is loaded.
-- Import a timetable JSON (see [`Rajdip_Dhar_Schedule.json`](Rajdip_Dhar_Schedule.json) for the format) from the app's settings.
+- **Easiest:** open **Timetable → Scan** and pick a screenshot or take a photo. Gemini reads it, you check the classes, then save. It needs a free key from [Google AI Studio](https://aistudio.google.com/apikey), pasted once.
+- Or import a timetable JSON (see [`Rajdip_Dhar_Schedule.json`](Rajdip_Dhar_Schedule.json) for the format) from the Timetable tab.
 - The import brings in subjects, teachers, rooms and weekly slots only. **Attendance and exams start empty**, so you mark every class yourself and add your own exams.
 
 ## 🗓️ Demo routines
@@ -187,7 +194,7 @@ flowchart LR
 2. Copy it to your phone and open it.
 3. Allow **Install unknown apps** if asked. Done. 🎉
 
-> Updating from an older build? Uninstall it (or clear its data) first, so old demo data doesn't linger.
+> Updating? Try installing over the old version first; your data is kept. If Android says the app conflicts with an existing package, the new APK was signed with a different key: export a backup in Settings, uninstall the old app, install the new one, then import the backup.
 
 ## 🛠️ Build from source
 
@@ -248,7 +255,7 @@ You can also paste a key inside the app's settings. Never commit `.env` or real 
 ## 🔒 Privacy & Security
 
 - Your data lives **on your device**; there are no accounts, ads or trackers. See [PRIVACY.md](PRIVACY.md).
-- The AI Assistant and cloud backup are optional; only they send data off-device.
+- The AI Assistant and timetable scanner are optional; only they send data off-device.
 - Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) and report it privately.
 - The bundled APK is **debug-signed** for personal use. For public distribution, build a release APK/AAB signed with your own keystore.
 
@@ -266,12 +273,13 @@ You can also paste a key inside the app's settings. Never commit `.env` or real 
 │   ├── footer.svg                Animated README footer
 │   └── screenshots/              App screenshots used above (see its README for the file list)
 └── app/src/main/java/com/example/
-    ├── data/         Room entities, DAO, repository, Gemini, backup and PDF export services
+    ├── data/         Room entities, DAO, repository, Gemini chat and timetable scanner, backup and PDF export services
     ├── widget/       Home-screen attendance widget
     ├── receiver/     Alarms, boot and notification action receivers
     └── ui/
         ├── components/   GlassCard, Interactions (animations), charts, dialogs
         ├── navigation/   Nav graph and routes
+        ├── scan/         Timetable scanner flow
         ├── screens/      Dashboard, Monthly, Bunk, Timetable, Exams, Study, AI, Settings
         ├── theme/        Palettes and typography
         └── viewmodel/    AttendTrackViewModel

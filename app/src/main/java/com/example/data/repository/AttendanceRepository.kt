@@ -3,6 +3,8 @@ package com.example.data.repository
 import com.example.data.local.AttendTrackDao
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
+import com.example.data.model.AcademicCurriculum
+import com.example.data.model.ClassTime
 import com.example.data.model.ClassType
 import com.example.data.model.Exam
 import com.example.data.model.ExamType
@@ -266,6 +268,33 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
         } catch (_: Exception) {}
     }
 
+    /** Rewrites slot times saved by older versions ("9:30", "2:00 PM") as "HH:mm" so they sort and compare correctly. */
+    suspend fun normalizeSlotTimes() {
+        dao.getAllSlotsSync().forEach { slot ->
+            val (start, end) = ClassTime.normalizeRange(slot.startTime, slot.endTime) ?: return@forEach
+            if (start != slot.startTime || end != slot.endTime) {
+                dao.updateSlot(slot.copy(startTime = start, endTime = end))
+            }
+        }
+    }
+
+    /**
+     * Marks the syllabus of a subject finished from [completedOn], or reopens it when null.
+     * [classType] limits the change to lectures or labs; null covers both.
+     */
+    suspend fun setSyllabusCompleted(subjectId: Long, classType: ClassType?, completedOn: LocalDate?) {
+        val date = completedOn?.toString()
+        val group = groupSubjects(dao.getAllSubjectsSync()).firstOrNull { g -> g.any { it.id == subjectId } } ?: return
+        group.forEach { sub ->
+            dao.updateSubject(
+                sub.copy(
+                    theoryCompletedOn = if (classType == ClassType.LAB) sub.theoryCompletedOn else date,
+                    labCompletedOn = if (classType == ClassType.THEORY) sub.labCompletedOn else date
+                )
+            )
+        }
+    }
+
     suspend fun insertSubject(subject: Subject): Long {
         cleanAndDeduplicateSubjects()
         val allSubs = dao.getAllSubjectsSync()
@@ -364,6 +393,10 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
         return dao.insertOrUpdateAttendance(record)
     }
 
+    /** Logs [count] separate extra classes on one day. markAttendance would keep overwriting the same record. */
+    suspend fun addExtraClasses(record: AttendanceRecord, count: Int): List<Long> =
+        List(count) { dao.insertOrUpdateAttendance(record.copy(id = 0, slotId = null)) }
+
     suspend fun getAttendanceRecordById(id: Long): AttendanceRecord? = dao.getAttendanceById(id)
 
     suspend fun deleteAttendanceRecord(id: Long) = dao.deleteAttendanceById(id)
@@ -393,6 +426,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 val rec = recordsBySlotId[slot.id]
                 if (rec != null) {
                     usedRecordIds.add(rec.id)
+                } else if (sub.isSyllabusComplete(slot.classType, date)) {
+                    return@mapNotNull null // syllabus done: stop asking about this class
                 }
 
                 SlotWithDetails(
@@ -404,8 +439,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 )
             }
 
-            // Ad-hoc / backfilled attendance records on this date not matching any scheduled slot
-            val adHocRecords = records.filter { it.id !in usedRecordIds && (it.slotId == null || it.slotId <= 0) }
+            // Records not matching a scheduled slot: ad-hoc, backfilled, or marked before the timetable changed
+            val adHocRecords = records.filter { it.id !in usedRecordIds }
 
             val adHocItems = adHocRecords.mapNotNull { rec ->
                 val sub = subMap[rec.subjectId] ?: return@mapNotNull null
@@ -429,7 +464,7 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 )
             }
 
-            scheduledItems + adHocItems
+            scheduledItems.sortedBy { it.slot.getStartLocalTime() } + adHocItems
         }
     }
 
@@ -515,7 +550,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                     percentage = percentage,
                     targetPercentage = target,
                     safeBunks = safeBunks,
-                    neededToTarget = needed
+                    neededToTarget = needed,
+                    splitType = onlyType
                 )
                 }
             }.sortedWith(
@@ -662,6 +698,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 if (s.customTargetPercentage != null) {
                     put("customTargetPercentage", s.customTargetPercentage.toDouble())
                 }
+                s.theoryCompletedOn?.let { put("theoryCompletedOn", it) }
+                s.labCompletedOn?.let { put("labCompletedOn", it) }
             }
             subjectsArray.put(sObj)
         }
@@ -791,23 +829,35 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
         return root.toString(2)
     }
 
-    suspend fun importFromJson(jsonString: String, cleanReplace: Boolean = true): ImportResult {
+    /** JSON null and the literal "null" both read as missing. */
+    private fun JSONObject.cleanString(key: String): String? =
+        if (isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
+
+    /**
+     * [replaceTimetable] applies to timetable files only: with cleanReplace off, it swaps the weekly
+     * slots for the new ones while keeping subjects, attendance, exams and goals.
+     */
+    suspend fun importFromJson(
+        jsonString: String,
+        cleanReplace: Boolean = true,
+        replaceTimetable: Boolean = false
+    ): ImportResult {
         return try {
             val root = JSONObject(jsonString)
 
             // Check if this is student schedule JSON format (has "student" or "schedule")
             if (root.has("student") || root.has("schedule")) {
-                return importStudentScheduleJson(root, cleanReplace)
+                return importStudentScheduleJson(root, cleanReplace, replaceTimetable)
             }
 
             // Step 1: Validate 4-Year Curriculum Rules if Profile exists
             if (root.has("profile")) {
                 val p = root.getJSONObject("profile")
                 val year = p.optString("year", "")
-                val semester = p.optString("semester", "")
+                val semester = p.optString("semester", "").let { AcademicCurriculum.normalizeSemester(it) ?: it }
 
                 if (year.isNotBlank() && semester.isNotBlank()) {
-                    val validSems = com.example.data.model.AcademicCurriculum.getValidSemestersForYear(year)
+                    val validSems = AcademicCurriculum.getValidSemestersForYear(year)
                     if (!validSems.contains(semester)) {
                         return ImportResult(
                             success = false,
@@ -861,7 +911,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                         section = p.optString("section", current.section),
                         group = p.optString("group", current.group),
                         sessionYear = p.optString("sessionYear", current.sessionYear),
-                        semester = p.optString("semester", current.semester),
+                        semester = p.optString("semester", current.semester)
+                            .let { AcademicCurriculum.normalizeSemester(it) ?: it },
                         year = p.optString("year", current.year),
                         targetPercentage = p.optDouble("targetPercentage", current.targetPercentage.toDouble()).toFloat(),
                         isPinEnabled = p.optBoolean("isPinEnabled", current.isPinEnabled),
@@ -913,7 +964,9 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                             name = s.optString("name", "Subject"),
                             code = s.optString("code", ""),
                             colorHex = s.optString("colorHex", "#6366F1"),
-                            customTargetPercentage = customTarget
+                            customTargetPercentage = customTarget,
+                            theoryCompletedOn = s.cleanString("theoryCompletedOn"),
+                            labCompletedOn = s.cleanString("labCompletedOn")
                         )
                     )
                 }
@@ -1130,20 +1183,33 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
      *   }
      * }
      */
-    suspend fun importStudentScheduleJson(root: JSONObject, cleanReplace: Boolean = true): ImportResult {
+    suspend fun importStudentScheduleJson(
+        root: JSONObject,
+        cleanReplace: Boolean = true,
+        replaceTimetable: Boolean = false
+    ): ImportResult {
         return try {
-            val studentObj = root.optJSONObject("student")
-            val studentName = studentObj?.optString("name", "Rajdip Dhar")?.trim() ?: "Rajdip Dhar"
-            val institution = (studentObj?.optString("institute", null)
-                ?: studentObj?.optString("institution", "Heritage Institute of Technology, Kolkata"))?.trim() ?: "Heritage Institute of Technology, Kolkata"
-            val department = studentObj?.optString("department", "Computer Science Engineering")?.trim() ?: "Computer Science Engineering"
-            val year = studentObj?.optString("year", "1st Year")?.trim() ?: "1st Year"
-            val semester = studentObj?.optString("semester", "1st Semester")?.trim() ?: "1st Semester"
-            val section = studentObj?.optString("section", "B")?.trim() ?: "B"
-            val group = studentObj?.optString("group", "Gr. 1")?.trim() ?: "Gr. 1"
-            val sessionYear = (studentObj?.optString("session", null)
-                ?: studentObj?.optString("sessionYear", "2026-2027"))?.trim() ?: "2026-2027"
-            val targetPercentage = studentObj?.optDouble("targetPercentage", 75.0)?.toFloat() ?: 75f
+            // Refuse an empty schedule before anything is cleared
+            val schedule = root.optJSONObject("schedule")
+            val periodCount = schedule?.keys()?.asSequence()?.sumOf { schedule.optJSONArray(it)?.length() ?: 0 } ?: 0
+            if (periodCount == 0) {
+                return ImportResult(success = false, message = "No classes were found in this timetable. Nothing was changed.")
+            }
+
+            // Anything the file leaves out keeps the value the student already entered
+            val existingProfile = dao.getProfile() ?: Profile()
+            val studentObj = root.optJSONObject("student") ?: JSONObject()
+            val studentName = studentObj.cleanString("name") ?: existingProfile.name
+            val institution = studentObj.cleanString("institute") ?: studentObj.cleanString("institution") ?: existingProfile.institution
+            val department = studentObj.cleanString("department") ?: existingProfile.department
+            val semester = studentObj.cleanString("semester")
+                ?.let { AcademicCurriculum.normalizeSemester(it) ?: it } ?: existingProfile.semester
+            val year = studentObj.cleanString("year")
+                ?: if (AcademicCurriculum.normalizeSemester(semester) != null) AcademicCurriculum.getYearForSemester(semester) else existingProfile.year
+            val section = studentObj.cleanString("section") ?: existingProfile.section
+            val group = studentObj.cleanString("group") ?: existingProfile.group
+            val sessionYear = studentObj.cleanString("session") ?: studentObj.cleanString("sessionYear") ?: existingProfile.sessionYear
+            val targetPercentage = studentObj.optDouble("targetPercentage", existingProfile.targetPercentage.toDouble()).toFloat()
 
             // Extract notes
             val notesArr = root.optJSONArray("notes")
@@ -1167,10 +1233,11 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 dao.clearHolidays()
                 dao.clearAllStudyGoals()
                 dao.clearAllStudySessions()
+            } else if (replaceTimetable) {
+                dao.clearTimetable()
             }
 
             // Save Student Profile
-            val existingProfile = dao.getProfile() ?: Profile()
             dao.saveProfile(
                 existingProfile.copy(
                     id = 1,
@@ -1220,33 +1287,9 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 "sunday" to 7, "sun" to 7
             )
 
-            fun parseTimeTo24H(raw: String): String {
-                val s = raw.trim().uppercase()
-                return try {
-                    if (s.endsWith("AM") || s.endsWith("PM")) {
-                        val isPm = s.endsWith("PM")
-                        val clean = s.replace("AM", "").replace("PM", "").trim()
-                        val parts = clean.split(":")
-                        var h = parts[0].trim().toInt()
-                        val m = if (parts.size > 1) parts[1].trim().toInt() else 0
-                        if (isPm && h < 12) h += 12
-                        if (!isPm && h == 12) h = 0
-                        String.format("%02d:%02d", h, m)
-                    } else if (s.contains(":")) {
-                        val parts = s.split(":")
-                        val h = parts[0].trim().toInt()
-                        val m = parts[1].trim().toInt()
-                        String.format("%02d:%02d", h, m)
-                    } else {
-                        s
-                    }
-                } catch (_: Exception) {
-                    raw
-                }
-            }
-
             val scheduleObj = root.optJSONObject("schedule") ?: JSONObject()
             var slotsCount = 0
+            var skippedCount = 0
 
             val dayKeys = scheduleObj.keys()
             while (dayKeys.hasNext()) {
@@ -1255,7 +1298,7 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 val periodsArr = scheduleObj.optJSONArray(dayKey) ?: continue
 
                 for (pIdx in 0 until periodsArr.length()) {
-                    val period = periodsArr.getJSONObject(pIdx)
+                    val period = periodsArr.optJSONObject(pIdx) ?: continue
                     val pType = period.optString("type", "Lecture").trim()
 
                     if (pType.equals("Break", ignoreCase = true) ||
@@ -1286,7 +1329,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                     val canonicalName = normalizeSubjectName(subjectName)
                     val canonicalSub = Subject(name = canonicalName, code = effectiveCode)
                     val subLookupKey = getCanonicalSubjectKey(canonicalSub)
-                    val subjectId = subjectMap.getOrPut(subLookupKey) {
+                    val knownByCode = codeStr.takeIf { it.length >= 4 }?.let { subjectMap[it.uppercase()] }
+                    val subjectId = subjectMap[subLookupKey] ?: knownByCode ?: run {
                         val color = colorPalette[colorIdx++ % colorPalette.size]
                         val newSub = Subject(
                             name = canonicalName,
@@ -1303,7 +1347,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
 
                     var teacherId: Long? = null
                     if (period.has("teacher") && !period.isNull("teacher")) {
-                        val tObj = period.getJSONObject("teacher")
+                        val tObj = period.optJSONObject("teacher")
+                            ?: JSONObject().put("name", period.optString("teacher"))
                         val tName = tObj.optString("name", "").trim()
                         val tInitials = tObj.optString("initials", "").trim()
                         val tDept = tObj.optString("department", "").trim()
@@ -1332,9 +1377,9 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                     var firstTaId: Long? = null
                     val taNamesList = mutableListOf<String>()
                     if (period.has("technical_assistants") && !period.isNull("technical_assistants")) {
-                        val taArr = period.getJSONArray("technical_assistants")
+                        val taArr = (period.optJSONArray("technical_assistants") ?: JSONArray())
                         for (k in 0 until taArr.length()) {
-                            val taObj = taArr.getJSONObject(k)
+                            val taObj = taArr.optJSONObject(k) ?: JSONObject().put("name", taArr.optString(k))
                             val taName = taObj.optString("name", "").trim()
                             val taInitials = taObj.optString("initials", "").trim()
                             val taDept = taObj.optString("department", "").trim()
@@ -1385,8 +1430,10 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                             }
                         }
                     }
-                    val startTime = parseTimeTo24H(rawStart.ifBlank { "09:00 AM" })
-                    val endTime = parseTimeTo24H(rawEnd.ifBlank { "10:00 AM" })
+                    val (startTime, endTime) = ClassTime.normalizeRange(rawStart, rawEnd) ?: run {
+                        skippedCount++
+                        null
+                    } ?: continue
 
                     dao.insertSlot(
                         TimetableSlot(
@@ -1405,8 +1452,6 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 }
             }
 
-            val today = LocalDate.now()
-            val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")
             // Attendance starts empty: the user marks it themselves (no auto-generated past records)
             val attendanceRecordsCount = 0
 
@@ -1415,7 +1460,8 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
 
             ImportResult(
                 success = true,
-                message = "Successfully imported schedule for $studentName ($institution)! Imported ${allInsertedSubjects.size} subjects, $slotsCount timetable slots, and ${teacherMap.size} faculty/assistants.",
+                message = "Timetable imported: ${allInsertedSubjects.size} subjects, $slotsCount weekly classes and ${teacherMap.size} faculty/assistants." +
+                    if (skippedCount > 0) " Skipped $skippedCount with an unreadable time." else "",
                 subjectsCount = allInsertedSubjects.size,
                 recordsCount = attendanceRecordsCount,
                 slotsCount = slotsCount,
@@ -1879,6 +1925,7 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
                 val tName = teacher?.name ?: "Assigned Faculty"
                 val codeStr = if (sub.code.isNotBlank()) " (${sub.code})" else ""
                 sb.append("• Subject: ${sub.name}$codeStr [${s.classType.name}]\n")
+                sub.completedOn(s.classType)?.let { sb.append("  - SYLLABUS COMPLETE since $it: no more classes will be held\n") }
                 sb.append("  - Teacher: Prof. $tName\n")
                 sb.append("  - Present: ${s.present} | Absent: ${s.absent} | Cancelled: ${s.cancelled} | Total Taken: ${s.effective}\n")
                 sb.append("  - Current Rate: ${String.format("%.1f%%", s.percentage)} (Goal: ${s.target.toInt()}%)\n")
@@ -1895,7 +1942,9 @@ class AttendanceRepository(private val dao: AttendTrackDao, private val context:
 
         // 4. Today's Scheduled Lectures & Status
         val dayOfWeekVal = today.dayOfWeek.value
-        val todaySlots = slots.filter { it.dayOfWeek == dayOfWeekVal }.sortedBy { it.startTime }
+        val todaySlots = slots.filter {
+            it.dayOfWeek == dayOfWeekVal && subMap[it.subjectId]?.isSyllabusComplete(it.classType, today) != true
+        }.sortedBy { it.startTime }
         val todayRecords = dao.getAttendanceForDateSync(dateStr)
         val todayRecordMap = todayRecords.filter { it.slotId != null }.associateBy { it.slotId!! }
 

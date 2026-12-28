@@ -4,10 +4,8 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 enum class ClassType {
     THEORY,
@@ -58,6 +56,15 @@ object AcademicCurriculum {
         return YEAR_SEMESTER_MAP[year] ?: listOf("Semester 1", "Semester 2")
     }
 
+    /** Turns "1st Semester", "Sem 1", "SEMESTER-1" or "I" into the app's "Semester 1"; null if unreadable. */
+    fun normalizeSemester(raw: String): String? {
+        val number = Regex("[1-8]").find(raw)?.value?.toInt()
+            ?: Regex("\\b(VIII|VII|VI|IV|V|III|II|I)\\b").find(raw.uppercase())?.value?.let {
+                listOf("I", "II", "III", "IV", "V", "VI", "VII", "VIII").indexOf(it) + 1
+            }
+        return number?.let { "Semester $it" }
+    }
+
     fun getYearForSemester(semester: String): String {
         return when (semester) {
             "Semester 1", "Semester 2" -> "1st Year"
@@ -93,8 +100,21 @@ data class Subject(
     val name: String,
     val code: String = "",
     val colorHex: String = "#6366F1",
-    val customTargetPercentage: Float? = null // null means inherit profile target
-)
+    val customTargetPercentage: Float? = null, // null means inherit profile target
+    // "YYYY-MM-DD" from which the syllabus is finished; null while classes are still running.
+    // Lectures and labs of one subject finish separately.
+    val theoryCompletedOn: String? = null,
+    val labCompletedOn: String? = null
+) {
+    fun completedOn(classType: ClassType): String? =
+        if (classType == ClassType.LAB) labCompletedOn else theoryCompletedOn
+
+    /** True when classes of [classType] should no longer be scheduled or reminded about on [date]. */
+    fun isSyllabusComplete(classType: ClassType, date: LocalDate): Boolean {
+        val from = completedOn(classType) ?: return false
+        return date.toString() >= from
+    }
+}
 
 @Entity(tableName = "teachers")
 data class Teacher(
@@ -141,78 +161,13 @@ data class TimetableSlot(
     fun getDisplayEndTime(): String = formatTo12Hour(endTime)
     fun getDisplayTimeSpan(): String = "${getDisplayStartTime()} - ${getDisplayEndTime()}"
 
-    fun getStartLocalTime(): LocalTime = try {
-        val s = startTime.trim().uppercase()
-        if (s.endsWith("AM") || s.endsWith("PM")) {
-            val isPm = s.endsWith("PM")
-            val clean = s.replace("AM", "").replace("PM", "").trim()
-            val parts = clean.split(":")
-            var h = parts[0].trim().toInt()
-            val m = if (parts.size > 1) parts[1].trim().toInt() else 0
-            if (isPm && h < 12) h += 12
-            if (!isPm && h == 12) h = 0
-            LocalTime.of(h, m)
-        } else {
-            LocalTime.parse(startTime, DateTimeFormatter.ofPattern("HH:mm"))
-        }
-    } catch (_: Exception) {
-        LocalTime.of(9, 0)
-    }
+    fun getStartLocalTime(): LocalTime = ClassTime.parse(startTime) ?: LocalTime.of(9, 0)
 
-    fun getEndLocalTime(): LocalTime = try {
-        val s = endTime.trim().uppercase()
-        if (s.endsWith("AM") || s.endsWith("PM")) {
-            val isPm = s.endsWith("PM")
-            val clean = s.replace("AM", "").replace("PM", "").trim()
-            val parts = clean.split(":")
-            var h = parts[0].trim().toInt()
-            val m = if (parts.size > 1) parts[1].trim().toInt() else 0
-            if (isPm && h < 12) h += 12
-            if (!isPm && h == 12) h = 0
-            LocalTime.of(h, m)
-        } else {
-            LocalTime.parse(endTime, DateTimeFormatter.ofPattern("HH:mm"))
-        }
-    } catch (_: Exception) {
-        LocalTime.of(10, 0)
-    }
+    fun getEndLocalTime(): LocalTime = ClassTime.parse(endTime) ?: getStartLocalTime().plusHours(1)
 
     companion object {
-        fun formatTo12Hour(raw: String): String {
-            val s = raw.trim()
-            if (s.isEmpty()) return ""
-            val upper = s.uppercase()
-            // If it already has AM/PM, normalize it cleanly (e.g. "9:00 AM" or "09:00AM" -> "9:00 AM")
-            if (upper.endsWith("AM") || upper.endsWith("PM")) {
-                val isPm = upper.endsWith("PM")
-                val clean = upper.replace("AM", "").replace("PM", "").trim()
-                val parts = clean.split(":")
-                val h = parts[0].trim().toIntOrNull() ?: return s
-                val m = if (parts.size > 1) parts[1].trim().toIntOrNull() ?: 0 else 0
-                val displayH = when {
-                    h == 0 -> 12
-                    h > 12 -> h - 12
-                    else -> h
-                }
-                val amPm = if (isPm || h >= 12) "PM" else "AM"
-                return String.format("%d:%02d %s", displayH, m, amPm)
-            }
-            // If it is in 24-hour format "HH:mm" or "H:mm"
-            if (s.contains(":")) {
-                val parts = s.split(":")
-                val h = parts[0].trim().toIntOrNull() ?: return s
-                val m = if (parts.size > 1) parts[1].trim().toIntOrNull() ?: 0 else 0
-                val isPm = h >= 12
-                val displayH = when {
-                    h == 0 -> 12
-                    h > 12 -> h - 12
-                    else -> h
-                }
-                val amPm = if (isPm) "PM" else "AM"
-                return String.format("%d:%02d %s", displayH, m, amPm)
-            }
-            return s
-        }
+        fun formatTo12Hour(raw: String): String =
+            ClassTime.parse(raw)?.let { ClassTime.to12Hour(it) } ?: raw.trim()
     }
 }
 
@@ -274,8 +229,14 @@ data class SubjectAttendanceStat(
     val percentage: Float,
     val targetPercentage: Float,
     val safeBunks: Int,
-    val neededToTarget: Int
-)
+    val neededToTarget: Int,
+    /** Set when this entry covers only one class type because the subject has both lectures and labs. */
+    val splitType: ClassType? = null
+) {
+    val completedOn: String?
+        get() = if (splitType != null) subject.completedOn(splitType)
+        else subject.theoryCompletedOn ?: subject.labCompletedOn
+}
 
 data class OverallAttendanceStat(
     val totalPresent: Int = 0,

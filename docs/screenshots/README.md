@@ -21,6 +21,8 @@ All files are portrait JPEGs (about 1260 px wide) taken on an Android phone.
 | [`import-export.jpg`](import-export.jpg) | Settings, JSON import / export and backup | ✅ |
 | [`ai-copilot-chat.jpg`](ai-copilot-chat.jpg) | AI Copilot, greeting and chat | ✅ |
 | [`ai-copilot-faculty.jpg`](ai-copilot-faculty.jpg) | AI Copilot, "Who teaches what?" answer | ✅ |
+| [`timetable-scanner.jpg`](timetable-scanner.jpg) | AI timetable scanner | ✅ |
+| [`syllabus-complete.jpg`](syllabus-complete.jpg) | Subject marked syllabus complete | ✅ |
 
 ## Adding or replacing a screenshot
 

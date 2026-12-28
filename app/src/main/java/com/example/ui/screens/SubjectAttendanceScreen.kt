@@ -62,7 +62,12 @@ import com.example.data.model.AttendanceStatus
 import com.example.data.model.ClassType
 import com.example.data.model.Subject
 import com.example.data.model.SubjectAttendanceStat
+import com.example.ui.components.AnimatedCountText
+import com.example.ui.components.AnimatedProgressBar
+import com.example.ui.components.ConfettiView
 import com.example.ui.components.GlassCard
+import com.example.ui.components.SyllabusBar
+import com.example.ui.components.SyllabusCompleteDialog
 import com.example.ui.components.InteractiveAnimatedBackground
 import com.example.ui.theme.AttendDanger
 import com.example.ui.theme.AttendSuccess
@@ -86,11 +91,14 @@ fun SubjectAttendanceScreen(
     // Dialog popup for marking attendance with instant undo capability
     var attendanceActionSubject by remember { mutableStateOf<SubjectAttendanceStat?>(null) }
 
+    var completing by remember { mutableStateOf<SubjectAttendanceStat?>(null) }
+    var celebrate by remember { mutableStateOf(false) }
+
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
         viewModel.undoMessage.collectLatest { msg ->
-            if (msg.startsWith("Marked as")) {
+            if (msg.startsWith("Marked")) {
                 val res = snackbarHostState.showSnackbar(
                     message = msg,
                     actionLabel = "Undo",
@@ -209,7 +217,9 @@ fun SubjectAttendanceScreen(
                             },
                             onOpenActionDialog = {
                                 attendanceActionSubject = item
-                            }
+                            },
+                            onCompleteSyllabus = { completing = item },
+                            onResumeClasses = { viewModel.setSyllabusComplete(item.subject, item.splitType, false) }
                         )
                         }
                     }
@@ -595,6 +605,21 @@ fun SubjectAttendanceScreen(
             )
         }
 
+        completing?.let { stat ->
+            SyllabusCompleteDialog(
+                subject = stat.subject,
+                classType = stat.splitType,
+                onDismiss = { completing = null },
+                onConfirm = {
+                    viewModel.setSyllabusComplete(stat.subject, stat.splitType, true)
+                    completing = null
+                    celebrate = true
+                }
+            )
+        }
+
+        ConfettiView(trigger = celebrate) { celebrate = false }
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp)
@@ -606,8 +631,11 @@ fun SubjectAttendanceScreen(
 fun SubjectStatCard(
     stat: SubjectAttendanceStat,
     onEditTarget: () -> Unit,
-    onOpenActionDialog: () -> Unit
+    onOpenActionDialog: () -> Unit,
+    onCompleteSyllabus: () -> Unit,
+    onResumeClasses: () -> Unit
 ) {
+    val isComplete = stat.completedOn != null
     val isGoalMet = stat.percentage >= stat.targetPercentage
     val statusColor = if (isGoalMet) AttendSuccess else AttendDanger
 
@@ -679,8 +707,10 @@ fun SubjectStatCard(
 
                 // Score block
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = String.format("%.1f%%", stat.percentage),
+                    AnimatedCountText(
+                        value = stat.percentage,
+                        decimals = 1,
+                        suffix = "%",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = statusColor
@@ -711,15 +741,7 @@ fun SubjectStatCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Linear Progress Indicator
-            LinearProgressIndicator(
-                progress = { (stat.percentage / 100f).coerceIn(0f, 1f) },
-                color = statusColor,
-                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-            )
+            AnimatedProgressBar(fraction = stat.percentage / 100f, fillColor = statusColor, height = 6.dp)
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -735,7 +757,15 @@ fun SubjectStatCard(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
 
-                if (stat.safeBunks > 0) {
+                if (isComplete) {
+                    // No more classes will be held, so bunk and recovery advice no longer applies
+                    Text(
+                        text = if (stat.effectiveCount == 0) "Finished" else if (isGoalMet) "Finished above goal" else "Finished below goal",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor
+                    )
+                } else if (stat.safeBunks > 0) {
                     Text(
                         text = "${stat.safeBunks} safe bunk(s)",
                         style = MaterialTheme.typography.labelMedium,
@@ -760,6 +790,10 @@ fun SubjectStatCard(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            SyllabusBar(completedOn = stat.completedOn, onComplete = onCompleteSyllabus, onResume = onResumeClasses)
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Tap for options action bar (Visual indicator)
             Box(

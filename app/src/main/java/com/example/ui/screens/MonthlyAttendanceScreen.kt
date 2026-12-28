@@ -87,7 +87,7 @@ fun MonthlyAttendanceScreen(
     var showBackfillDialog by remember { mutableStateOf(false) }
 
     val monthTitle = selectedYearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
-    val scheduleForDate by viewModel.getScheduleForDate(selectedDate).collectAsState(initial = emptyList())
+    val scheduleForDate by remember(selectedDate) { viewModel.getScheduleForDate(selectedDate) }.collectAsState(initial = emptyList())
 
     InteractiveAnimatedBackground {
         LazyColumn(

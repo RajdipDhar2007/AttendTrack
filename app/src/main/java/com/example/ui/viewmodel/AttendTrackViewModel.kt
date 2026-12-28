@@ -21,7 +21,7 @@ import com.example.data.model.Teacher
 import com.example.data.model.TimetableSlot
 import com.example.data.repository.AttendanceRepository
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,11 +31,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -58,6 +56,15 @@ data class WhatIfResult(
     val diffFromCurrent: Float,
     val isTargetMet: Boolean
 )
+
+sealed interface TimetableScanState {
+    data object Idle : TimetableScanState
+    data class Scanning(val image: android.net.Uri) : TimetableScanState
+    data class Review(val scan: com.example.data.remote.ScannedTimetable) : TimetableScanState
+    data object Saving : TimetableScanState
+    data class Done(val classes: Int, val subjects: Int) : TimetableScanState
+    data class Failed(val message: String, val keyProblem: Boolean, val image: android.net.Uri?) : TimetableScanState
+}
 
 class AttendTrackViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -102,14 +109,8 @@ class AttendTrackViewModel(application: Application) : AndroidViewModel(applicat
     val subjectStudyStats: StateFlow<List<SubjectStudyStat>> = repo.getSubjectStudyStats()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Today's schedule
-    val todayDate: LocalDate = LocalDate.now()
-    val todaySchedule: StateFlow<List<SlotWithDetails>> = repo.getTodayScheduleWithDetails(todayDate)
-        // Eagerly: the countdown timer reads .value without collecting, so WhileSubscribed never started it
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
     // Weekly timetable selected day: 1 = Mon .. 7 = Sun
-    private val _selectedTimetableDay = MutableStateFlow(todayDate.dayOfWeek.value)
+    private val _selectedTimetableDay = MutableStateFlow(LocalDate.now().dayOfWeek.value)
     val selectedTimetableDay: StateFlow<Int> = _selectedTimetableDay.asStateFlow()
 
     fun setSelectedTimetableDay(day: Int) {
@@ -312,22 +313,7 @@ class AttendTrackViewModel(application: Application) : AndroidViewModel(applicat
         if (count <= 0) return
         viewModelScope.launch(Dispatchers.IO) {
             val dateStr = date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
-            val createdIds = mutableListOf<Long>()
-            for (i in 0 until count) {
-                val id = repo.markAttendance(
-                    date = dateStr,
-                    slotId = null,
-                    subjectId = subjectId,
-                    teacherId = teacherId,
-                    classType = classType,
-                    status = status,
-                    note = note
-                )
-                createdIds.add(id)
-            }
-            lastBatchRecordIds = createdIds
-            lastRecordedAction = AttendanceRecord(
-                id = createdIds.last(),
+            val record = AttendanceRecord(
                 date = dateStr,
                 slotId = null,
                 subjectId = subjectId,
@@ -336,6 +322,8 @@ class AttendTrackViewModel(application: Application) : AndroidViewModel(applicat
                 status = status,
                 note = note
             )
+            lastBatchRecordIds = repo.addExtraClasses(record, count)
+            lastRecordedAction = record.copy(id = lastBatchRecordIds.last())
             val label = if (status == AttendanceStatus.PRESENT) "Attended" else "Missed"
             _undoMessage.emit("Marked $count class(es) as $label")
         }
@@ -391,6 +379,14 @@ class AttendTrackViewModel(application: Application) : AndroidViewModel(applicat
     fun updateSubject(subject: Subject) {
         viewModelScope.launch(Dispatchers.IO) {
             repo.updateSubject(subject)
+        }
+    }
+
+    /** [classType] null covers lectures and labs together. Completing takes effect today. */
+    fun setSyllabusComplete(subject: Subject, classType: ClassType?, complete: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.setSyllabusCompleted(subject.id, classType, if (complete) LocalDate.now() else null)
+            _undoMessage.emit(if (complete) "Syllabus complete: ${subject.name}" else "Classes resumed: ${subject.name}")
         }
     }
 
@@ -566,6 +562,11 @@ class AttendTrackViewModel(application: Application) : AndroidViewModel(applicat
         repo.importFromJson(content, cleanReplace)
     }
 
+    /** Timetable files only touch the timetable; attendance, exams and goals are kept. */
+    suspend fun importTimetableJson(content: String, replace: Boolean): com.example.data.model.ImportResult = withContext(Dispatchers.IO) {
+        repo.importFromJson(content, cleanReplace = false, replaceTimetable = replace)
+    }
+
     suspend fun backupToCloud(): com.example.data.remote.CloudBackupResult = withContext(Dispatchers.IO) {
         val json = repo.exportToJson()
         cloudBackupService.uploadToCloud(json)
@@ -624,6 +625,45 @@ class AttendTrackViewModel(application: Application) : AndroidViewModel(applicat
                 _isAiTyping.value = false
             }
         }
+    }
+
+    // Timetable photo scanner
+    private val scanService = com.example.data.remote.TimetableScanService(application)
+    private val _scanState = MutableStateFlow<TimetableScanState>(TimetableScanState.Idle)
+    val scanState: StateFlow<TimetableScanState> = _scanState.asStateFlow()
+    private var scanJob: Job? = null
+
+    fun scanTimetable(image: android.net.Uri, sectionHint: String) {
+        scanJob?.cancel()
+        _scanState.value = TimetableScanState.Scanning(image)
+        scanJob = viewModelScope.launch {
+            _scanState.value = try {
+                val scan = scanService.scan(image, studyService.getEffectiveApiKey(), sectionHint)
+                TimetableScanState.Review(scan)
+            } catch (e: com.example.data.remote.TimetableScanException) {
+                TimetableScanState.Failed(e.message.orEmpty(), e.isKeyProblem, image)
+            }
+        }
+    }
+
+    fun updateScan(scan: com.example.data.remote.ScannedTimetable) {
+        if (_scanState.value is TimetableScanState.Review) _scanState.value = TimetableScanState.Review(scan)
+    }
+
+    fun importScan(scan: com.example.data.remote.ScannedTimetable, keepAttendance: Boolean) {
+        viewModelScope.launch {
+            _scanState.value = TimetableScanState.Saving
+            val result = withContext(Dispatchers.IO) {
+                repo.importFromJson(scan.toScheduleJson(), cleanReplace = !keepAttendance, replaceTimetable = keepAttendance)
+            }
+            _scanState.value = if (result.success) TimetableScanState.Done(result.slotsCount, result.subjectsCount)
+            else TimetableScanState.Failed(result.message, false, null)
+        }
+    }
+
+    fun resetScan() {
+        scanJob?.cancel()
+        _scanState.value = TimetableScanState.Idle
     }
 
     fun saveCustomGeminiApiKey(key: String) {

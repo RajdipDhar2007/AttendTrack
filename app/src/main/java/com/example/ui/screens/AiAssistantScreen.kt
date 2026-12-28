@@ -353,12 +353,12 @@ fun AiAssistantScreen(
                         OutlinedTextField(
                             value = customApiKeyInput,
                             onValueChange = { customApiKeyInput = it },
-                            placeholder = { Text("AIzaSy...") },
+                            placeholder = { Text("Paste your key") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
                         Text(
-                            text = "Leaves blank to use default injected key. Keys are saved securely on-device.",
+                            text = "Free keys come from aistudio.google.com/apikey. Your key stays on this device and is also used by the timetable scanner.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                         )
@@ -499,9 +499,10 @@ fun AiAssistantScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Replace existing schedule",
+                                text = "Replace current timetable (keeps attendance)",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
                             )
                             Switch(
                                 checked = cleanReplaceImport,
@@ -542,7 +543,7 @@ fun AiAssistantScreen(
                         enabled = importJsonText.isNotBlank(),
                         onClick = {
                             scope.launch {
-                                val res = viewModel.importJson(importJsonText, cleanReplaceImport)
+                                val res = viewModel.importTimetableJson(importJsonText, cleanReplaceImport)
                                 importStatusMessage = Pair(res.success, res.message)
                                 if (res.success) {
                                     Toast.makeText(context, "Schedule imported successfully!", Toast.LENGTH_SHORT).show()

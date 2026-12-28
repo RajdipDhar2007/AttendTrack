@@ -9,6 +9,10 @@ import com.example.data.repository.AttendanceRepository
 import com.example.receiver.AlarmScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class AttendTrackApp : Application() {
@@ -34,7 +38,15 @@ class AttendTrackApp : Application() {
             }
         }
 
-        AlarmScheduler.scheduleAllUpcomingClassAlarms(this)
+        // Re-arm class reminders whenever the timetable changes or a syllabus is completed
+        CoroutineScope(Dispatchers.IO).launch {
+            combine(repository.allSlots, database.dao().getAllSubjects()) { slots, subjects -> slots to subjects }
+                .distinctUntilChanged()
+                .collectLatest {
+                    delay(400) // let bulk imports settle
+                    runCatching { AlarmScheduler.syncClassAlarms(this@AttendTrackApp) }
+                }
+        }
         AlarmScheduler.scheduleEndOfDayReminder(this)
 
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
@@ -43,6 +55,7 @@ class AttendTrackApp : Application() {
                 repository.saveProfile(com.example.data.model.Profile(id = 1, hasCompletedOnboarding = false))
             }
             repository.cleanAndDeduplicateSubjects()
+            repository.normalizeSlotTimes()
         }
     }
 

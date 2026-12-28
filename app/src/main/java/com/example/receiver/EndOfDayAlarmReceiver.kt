@@ -35,10 +35,15 @@ class EndOfDayAlarmReceiver : BroadcastReceiver() {
                 val dayOfWeek = today.dayOfWeek.value
                 val todayStr = today.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
 
-                val scheduledSlots = dao.getSlotsForDaySync(dayOfWeek)
+                val allSlotsToday = dao.getSlotsForDaySync(dayOfWeek)
+                val subjects = dao.getAllSubjectsSync().associateBy { it.id }
                 val markedRecords = dao.getAttendanceForDateSync(todayStr)
                 val markedSlotIds = markedRecords.mapNotNull { it.slotId }.toSet()
 
+                // Finished subjects no longer ask for attendance
+                val scheduledSlots = allSlotsToday.filter {
+                    it.id in markedSlotIds || subjects[it.subjectId]?.isSyllabusComplete(it.classType, today) != true
+                }
                 val unmarkedSlots = scheduledSlots.filter { it.id !in markedSlotIds }
                 val unmarkedCount = unmarkedSlots.size
 
