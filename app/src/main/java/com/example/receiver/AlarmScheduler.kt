@@ -33,66 +33,59 @@ object AlarmScheduler {
     const val EXTRA_TEACHER_NAME = "extra_teacher_name"
     const val EXTRA_SUBJECT_ID = "extra_subject_id"
     const val EXTRA_TEACHER_ID = "extra_teacher_id"
+    const val EXTRA_IS_TEST = "extra_is_test"
 
     private const val REQUEST_CODE_END_OF_DAY = 99999
 
     /**
-     * Schedules alarms for all classes remaining today (5 mins before each class starts).
+     * Brings every class alarm in line with the database: one alarm per weekly slot, at its next
+     * occurrence, and none for subjects whose syllabus is complete. Safe to call repeatedly.
      */
-    fun scheduleAllUpcomingClassAlarms(context: Context) {
-        if (!NotificationPreferences.isClassRemindersEnabled(context)) {
-            return
-        }
+    suspend fun syncClassAlarms(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val dao = AttendTrackDatabase.getInstance(context).dao()
+        val enabled = NotificationPreferences.isClassRemindersEnabled(context)
+        val subjects = dao.getAllSubjectsSync().associateBy { it.id }
+        val teachers = dao.getAllTeachersSync().associateBy { it.id }
+        val now = LocalDateTime.now()
 
+        dao.getAllSlotsSync().forEach { slot ->
+            val subject = subjects[slot.subjectId]
+            val alarmTime = nextAlarmTime(slot, now)
+            if (!enabled || subject == null || subject.isSyllabusComplete(slot.classType, alarmTime.toLocalDate())) {
+                cancelSlotAlarm(context, alarmManager, slot.id)
+            } else {
+                scheduleSlotAlarm(context, alarmManager, slot, subject.name, teachers[slot.teacherId]?.name ?: "", alarmTime)
+            }
+        }
+    }
+
+    /** Fire-and-forget version of [syncClassAlarms] for receivers and UI callbacks. */
+    fun scheduleAllUpcomingClassAlarms(context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val db = AttendTrackDatabase.getInstance(context)
-                val dao = db.dao()
-                val today = LocalDate.now()
-                val dayOfWeek = today.dayOfWeek.value
-                val todaySlots = dao.getSlotsForDaySync(dayOfWeek)
-                val subjects = mutableMapOf<Long, String>()
-                val teachers = mutableMapOf<Long, String>()
-
-                todaySlots.forEach { slot ->
-                    val sub = dao.getSubjectById(slot.subjectId)
-                    if (sub != null) subjects[sub.id] = sub.name
-                    val teach = slot.teacherId?.let { dao.getTeacherById(it) }
-                    if (teach != null) teachers[teach.id] = teach.name
-                    scheduleSlotAlarm(
-                        context = context,
-                        slot = slot,
-                        subjectName = subjects[slot.subjectId] ?: "Class",
-                        teacherName = teachers[slot.teacherId] ?: "",
-                        targetDate = today
-                    )
-                }
+                syncClassAlarms(context)
             } catch (_: Exception) {
             }
         }
     }
 
-    fun scheduleSlotAlarm(
+    /** Five minutes before the slot's next start that has not passed yet (today or within a week). */
+    fun nextAlarmTime(slot: TimetableSlot, now: LocalDateTime): LocalDateTime {
+        val daysAhead = (slot.dayOfWeek - now.dayOfWeek.value + 7) % 7
+        val candidate = LocalDateTime.of(now.toLocalDate().plusDays(daysAhead.toLong()), slot.getStartLocalTime())
+            .minusMinutes(5)
+        return if (candidate.isAfter(now)) candidate else candidate.plusWeeks(1)
+    }
+
+    private fun scheduleSlotAlarm(
         context: Context,
+        alarmManager: AlarmManager,
         slot: TimetableSlot,
         subjectName: String,
         teacherName: String,
-        targetDate: LocalDate
+        alarmTime: LocalDateTime
     ) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-
-        // 5 minutes before class start time
-        val slotTime = slot.getStartLocalTime()
-        val alarmDateTime = LocalDateTime.of(targetDate, slotTime).minusMinutes(5)
-        val now = LocalDateTime.now()
-
-        if (alarmDateTime.isBefore(now)) {
-            // Class has already passed or started
-            return
-        }
-
-        val triggerEpochMillis = alarmDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
         val intent = Intent(context, ClassAlarmReceiver::class.java).apply {
             action = ACTION_CLASS_REMINDER
             putExtra(EXTRA_SLOT_ID, slot.id)
@@ -104,44 +97,25 @@ object AlarmScheduler {
             putExtra(EXTRA_START_TIME, slot.startTime)
             putExtra(EXTRA_TEACHER_NAME, teacherName)
         }
-
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             slot.id.toInt(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-        setAlarmSafely(alarmManager, triggerEpochMillis, pendingIntent)
+        setAlarmSafely(alarmManager, alarmTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pendingIntent)
     }
 
-    /**
-     * Cancels scheduled alarms for all slots today.
-     */
-    fun cancelAllClassAlarms(context: Context) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val db = AttendTrackDatabase.getInstance(context)
-                val dao = db.dao()
-                val slots = dao.getAllSlotsSync()
-                slots.forEach { slot ->
-                    val intent = Intent(context, ClassAlarmReceiver::class.java).apply {
-                        action = ACTION_CLASS_REMINDER
-                    }
-                    val pendingIntent = PendingIntent.getBroadcast(
-                        context,
-                        slot.id.toInt(),
-                        intent,
-                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    if (pendingIntent != null) {
-                        alarmManager.cancel(pendingIntent)
-                        pendingIntent.cancel()
-                    }
-                }
-            } catch (_: Exception) {
-            }
+    private fun cancelSlotAlarm(context: Context, alarmManager: AlarmManager, slotId: Long) {
+        val intent = Intent(context, ClassAlarmReceiver::class.java).apply { action = ACTION_CLASS_REMINDER }
+        PendingIntent.getBroadcast(
+            context,
+            slotId.toInt(),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )?.let {
+            alarmManager.cancel(it)
+            it.cancel()
         }
     }
 
@@ -209,6 +183,7 @@ object AlarmScheduler {
         val nowStr = LocalTime.now().plusMinutes(5).format(DateTimeFormatter.ofPattern("hh:mm a"))
         val testIntent = Intent(context, ClassAlarmReceiver::class.java).apply {
             action = ACTION_CLASS_REMINDER
+            putExtra(EXTRA_IS_TEST, true)
             putExtra(EXTRA_SLOT_ID, 9991L)
             putExtra(EXTRA_SUBJECT_ID, 1L)
             putExtra(EXTRA_TEACHER_ID, 1L)

@@ -44,9 +44,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +58,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +77,10 @@ import com.example.ui.components.ConfettiView
 import com.example.ui.components.FooterCredit
 import com.example.ui.components.GlassCard
 import com.example.ui.components.InteractiveAnimatedBackground
+import com.example.ui.components.SyllabusCompleteDialog
+import com.example.ui.components.bounceClick
+import com.example.ui.scan.ScanPromoCard
+import com.example.ui.scan.TimetableScanDialog
 import com.example.ui.components.SubjectAttendanceBarChart
 import com.example.ui.theme.AttendDanger
 import com.example.ui.theme.AttendSuccess
@@ -98,14 +106,28 @@ fun DashboardScreen(
     val allStudyGoals by viewModel.allStudyGoals.collectAsState()
 
     // Interactive Date Selection for Past Backfill & Future Marking
-    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
-    val today = LocalDate.now()
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    var selectedDate by remember { mutableStateOf(today) }
+    // Reopening the app the next morning must not keep showing (and marking) yesterday
+    LifecycleResumeEffect(Unit) {
+        val now = LocalDate.now()
+        if (now != today) {
+            if (selectedDate == today) selectedDate = now
+            today = now
+        }
+        onPauseOrDispose { }
+    }
     val isToday = selectedDate.isEqual(today)
     val isPast = selectedDate.isBefore(today)
     val isFuture = selectedDate.isAfter(today)
 
     // Schedule for the currently selected date
-    val selectedSchedule by viewModel.getScheduleForDate(selectedDate).collectAsState(initial = emptyList<SlotWithDetails>())
+    val selectedSchedule by remember(selectedDate) { viewModel.getScheduleForDate(selectedDate) }
+        .collectAsState(initial = emptyList<SlotWithDetails>())
+    val allSlots by viewModel.allSlots.collectAsState()
+    val statsByType by viewModel.subjectStatsByType.collectAsState()
+    var completing by remember { mutableStateOf<SlotWithDetails?>(null) }
+    var showScanner by remember { mutableStateOf(false) }
 
     val allSubjects by viewModel.allSubjects.collectAsState()
     val allTeachers by viewModel.allTeachers.collectAsState()
@@ -119,7 +141,13 @@ fun DashboardScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.undoMessage.collectLatest { msg ->
-            snackbarHostState.showSnackbar(msg)
+            // Only a marking can be undone; offering Undo elsewhere would delete the previous marking
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (msg.startsWith("Marked")) "UNDO" else null,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoLastAttendanceMark()
         }
     }
 
@@ -164,13 +192,18 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "${profile?.year ?: "2nd Year"} • ${profile?.semester ?: "Semester 4"} (${profile?.department ?: "Engineering"})",
+                            text = listOfNotNull(profile?.year, profile?.semester, profile?.department)
+                                .filter { it.isNotBlank() }.joinToString(" • "),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
                         )
                     }
                 }
                 }
+            }
+
+            if (profile != null && allSlots.isEmpty()) {
+                item(key = "scan_promo") { ScanPromoCard(onClick = { showScanner = true }) }
             }
 
             // Friendly student encouragement banner
@@ -512,15 +545,17 @@ fun DashboardScreen(
                             val dateItem = today.plusDays(offset.toLong())
                             val isSelected = dateItem.isEqual(selectedDate)
                             val isTodayItem = dateItem.isEqual(today)
+                            val chipColor by animateColorAsState(
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                                label = "day_chip"
+                            )
 
                             Box(
                                 modifier = Modifier
+                                    .bounceClick { selectedDate = dateItem }
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
-                                    )
-                                    .clickable { selectedDate = dateItem }
+                                    .background(chipColor)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -553,6 +588,20 @@ fun DashboardScreen(
             }
 
             // Schedule List for the selected Date
+            val finished = allSlots.filter { slot ->
+                slot.dayOfWeek == selectedDate.dayOfWeek.value &&
+                    selectedSchedule.none { it.slot.id == slot.id } &&
+                    allSubjects.any { it.id == slot.subjectId && it.isSyllabusComplete(slot.classType, selectedDate) }
+            }
+            if (finished.isNotEmpty()) {
+                item(key = "finished_classes") {
+                    Text(
+                        text = "🏆 ${finished.size} ${if (finished.size == 1) "class" else "classes"} hidden because the syllabus is complete",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+                    )
+                }
+            }
             if (selectedSchedule.isEmpty()) {
                 item {
                     Box(modifier = Modifier.staggeredEntrance(0)) {
@@ -568,7 +617,8 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Use Timetable to configure classes for ${selectedDate.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}.",
+                                text = if (finished.isNotEmpty()) "Every subject on this day has finished its syllabus."
+                                else "Use Timetable to configure classes for ${selectedDate.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                             )
@@ -590,7 +640,9 @@ fun DashboardScreen(
                                 classType = item.slot.classType,
                                 status = status
                             )
-                        }
+                        },
+                        onSyllabusComplete = if (isPast || item.subject.isSyllabusComplete(item.slot.classType, today)) null
+                        else ({ completing = item })
                     )
                     }
                 }
@@ -692,6 +744,25 @@ fun DashboardScreen(
             )
         }
 
+        completing?.let { item ->
+            // Lectures and labs finish separately only when the subject has both
+            val split = statsByType.firstOrNull {
+                it.subject.id == item.subject.id && it.classType == item.slot.classType
+            }?.splitType
+            SyllabusCompleteDialog(
+                subject = item.subject,
+                classType = split,
+                onDismiss = { completing = null },
+                onConfirm = {
+                    viewModel.setSyllabusComplete(item.subject, split, true)
+                    completing = null
+                    showConfetti = true
+                }
+            )
+        }
+
+        if (showScanner) TimetableScanDialog(viewModel, onDismiss = { showScanner = false })
+
         // Confetti celebration
         ConfettiView(trigger = showConfetti) {
             showConfetti = false
@@ -703,17 +774,7 @@ fun DashboardScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 80.dp)
-        ) { snackData ->
-            Snackbar(
-                action = {
-                    TextButton(onClick = { viewModel.undoLastAttendanceMark() }) {
-                        Text("UNDO", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    }
-                }
-            ) {
-                Text(snackData.visuals.message)
-            }
-        }
+        )
     }
 }
 
@@ -737,12 +798,13 @@ fun CounterBadge(label: String, count: String, color: Color) {
 @Composable
 fun TodayScheduleItemCard(
     item: SlotWithDetails,
-    onMarkStatus: (AttendanceStatus) -> Unit
+    onMarkStatus: (AttendanceStatus) -> Unit,
+    onSyllabusComplete: (() -> Unit)? = null
 ) {
     val currentStatus = item.todayRecord?.status
 
     GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column {
+        Column(modifier = Modifier.animateContentSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -870,6 +932,19 @@ fun TodayScheduleItemCard(
                     onClick = { onMarkStatus(AttendanceStatus.CANCELLED) }
                 )
             }
+
+            onSyllabusComplete?.let { complete ->
+                Text(
+                    text = "Syllabus complete? Stop reminders",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .bounceClick(onClick = complete)
+                        .padding(top = 12.dp, start = 12.dp, end = 12.dp)
+                )
+            }
         }
     }
 }
@@ -883,14 +958,14 @@ fun QuickActionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val bg = if (isSelected) activeColor else activeColor.copy(alpha = 0.12f)
-    val textAndIconColor = if (isSelected) Color.White else activeColor
+    val bg by animateColorAsState(if (isSelected) activeColor else activeColor.copy(alpha = 0.12f), label = "action_bg")
+    val textAndIconColor by animateColorAsState(if (isSelected) Color.White else activeColor, label = "action_text")
 
     Box(
         modifier = modifier
+            .bounceClick(onClick = onClick)
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {

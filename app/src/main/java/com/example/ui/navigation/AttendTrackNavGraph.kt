@@ -67,6 +67,9 @@ import com.example.ui.screens.StudyPlannerScreen
 import com.example.ui.screens.SubjectAttendanceScreen
 import com.example.ui.screens.TimetableScreen
 import com.example.ui.viewmodel.AttendTrackViewModel
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.scale
 
 @Composable
 fun AttendTrackAppNav(
@@ -247,6 +250,15 @@ fun BouncyBottomNav(
             BottomNavItems.forEach { item ->
                 val isSelected = currentScreen == item
                 val activeColor = MaterialTheme.colorScheme.primary
+                val iconScale by animateFloatAsState(
+                    if (isSelected) 1.2f else 1f,
+                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "nav_icon"
+                )
+                val pill by animateColorAsState(
+                    if (isSelected) activeColor.copy(alpha = 0.2f) else activeColor.copy(alpha = 0f),
+                    label = "nav_pill"
+                )
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -264,14 +276,14 @@ fun BouncyBottomNav(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(if (isSelected) activeColor.copy(alpha = 0.2f) else Color.Transparent),
+                                .background(pill),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = item.title,
                                 tint = if (isSelected) activeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(20.dp).scale(iconScale)
                             )
                         }
                     }

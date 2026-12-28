@@ -112,7 +112,7 @@ CRITICAL INSTRUCTIONS & GROUND TRUTH:
 
 2. MANNER OF SPEECH (TALK EXACTLY LIKE GEMINI):
    • Speak with Gemini's unmistakable voice: warm, friendly, insightful, intellectually curious, encouraging, and razor-sharp.
-   • Address the student warmly by their name found in the profile below (e.g. Rajdip).
+   • Address the student warmly by their name found in the profile below.
    • Structure your answers clearly using clean Markdown: bold highlights (**like this**), bullet points, and code blocks where helpful.
    • When asked about bunks or attendance:
      - Clearly state whether they can safely miss class or not upfront.
@@ -272,6 +272,8 @@ $liveDatabaseSnapshot
         }
 
         val lines = snapshot.lines()
+        val student = lines.firstOrNull { it.startsWith("Name: ") }?.removePrefix("Name: ")?.trim()
+            ?.substringBefore(" ")?.ifBlank { null } ?: "there"
 
         // 1. Day-specific schedule query (Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday)
         val days = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -299,19 +301,11 @@ $liveDatabaseSnapshot
                     }
                     header + tableRows
                 }
-                capDay == "Saturday" || capDay == "Sunday" -> "No classes scheduled — weekend break for Gr. 1!"
+                capDay == "Saturday" || capDay == "Sunday" -> "No classes scheduled — weekend break!"
                 else -> "No scheduled lectures found for $capDay."
             }
 
-            val note = when (capDay) {
-                "Wednesday" -> "\n\n💡 *Note: Your Workshop / Manufacturing Practice Lab in CME B06 is a 4-hour lab (9:00 AM - 1:00 PM) with TAs Mr. Anupam Biswas & Mr. Ritesh Roy.*"
-                "Friday" -> "\n\n💡 *Note: Your Engineering Graphics and Design Lab in CME 118 is a 4-hour lab (1:00 PM - 5:00 PM) with TA Mr. Sudipta Goswami.*"
-                "Tuesday" -> "\n\n💡 *Note: You have a 2-hour Library period from 3:00 PM - 5:00 PM for Gr. 1, and Life Skills with BB at 2:00 PM - 3:00 PM.*"
-                "Thursday" -> "\n\n💡 *Note: Physics-I Lab in CB106A runs from 9:00 AM - 12:00 PM with Mrs. Moumita Bera & New Technical Assistant (NTA).* "
-                else -> ""
-            }
-
-            return notice + "Hi Rajdip! Here is your scheduled timetable for **$capDay** in table format:\n\n$scheduleDetails$note"
+            return notice + "Hi $student! Here is your scheduled timetable for **$capDay** in table format:\n\n$scheduleDetails"
         }
 
         // 2. Today / Tomorrow / Classes Schedule query
@@ -334,7 +328,7 @@ $liveDatabaseSnapshot
                 todayLines.joinToString("\n").ifBlank { "You have no more classes scheduled for today. Time to relax or get ahead on revision!" }
             }
 
-            return notice + "Hello Rajdip! Here is your live schedule overview for today:\n\n" +
+            return notice + "Hello $student! Here is your live schedule overview for today:\n\n" +
                     formattedToday +
                     "\n\nKeep up the great momentum!"
         }
@@ -369,7 +363,7 @@ $liveDatabaseSnapshot
                 }.take(16).joinToString("\n").ifBlank { "All enrolled subjects are currently safe and on track." }
             }
 
-            return notice + "Here is your live attendance and bunk analysis in table format, Rajdip:\n\n" +
+            return notice + "Here is your live attendance and bunk analysis in table format, $student:\n\n" +
                     "### 📊 Overall Attendance Standing:\n$overallSection\n\n" +
                     "### 📚 Subject-wise Attendance & Safe Bunks Table:\n" +
                     formattedSubjects +
@@ -386,13 +380,8 @@ $liveDatabaseSnapshot
                 .filter { it.isNotBlank() && !it.startsWith("---") }
                 .joinToString("\n")
 
-            return notice + "Here is your faculty and laboratory technical assistant directory, Rajdip:\n\n" +
-                    facultySection +
-                    "\n\n• **Special Lab Staff:**\n" +
-                    "  - Ms. Madhabi Samanta (MS) & Mr. Arijit Sen (AS) • ECE Lab (ICT502)\n" +
-                    "  - Mr. Anupam Biswas (APB) & Mr. Ritesh Roy (RR) • Workshop Lab (CME B06)\n" +
-                    "  - Mrs. Moumita Bera (MB) & New Technical Assistant (NTA) • Physics Lab (CB106A)\n" +
-                    "  - Mr. Sudipta Goswami (SG) • Engineering Graphics Lab (CME 118)"
+            return notice + "Here is your faculty and laboratory technical assistant directory, $student:\n\n" +
+                    facultySection
         }
 
         // 5. Exams query
@@ -482,7 +471,7 @@ $liveDatabaseSnapshot
         )
 
         val header = if (prefix.isNotBlank()) "$prefix\n\n" else "📚 **Academic Study & Science Advisory:**\n\n"
-        return header + "Here are essential scientific techniques to accelerate your learning, Rajdip:\n\n" + tips.joinToString("\n\n")
+        return header + "Here are essential scientific techniques to accelerate your learning:\n\n" + tips.joinToString("\n\n")
     }
 
     suspend fun fetchOnlineStudyTip(): String = withContext(Dispatchers.IO) {

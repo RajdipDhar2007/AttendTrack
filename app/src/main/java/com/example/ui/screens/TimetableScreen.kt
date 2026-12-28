@@ -68,12 +68,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.ClassTime
 import com.example.data.model.ClassType
 import com.example.data.model.Subject
 import com.example.data.model.Teacher
 import com.example.data.model.TimetableSlot
 import com.example.ui.components.FooterCredit
 import com.example.ui.components.GlassCard
+import com.example.ui.components.bounceClick
+import com.example.ui.scan.ScanPromoCard
+import com.example.ui.scan.TimeButton
+import com.example.ui.scan.TimetableScanDialog
+import com.example.ui.theme.AttendDanger
+import com.example.ui.theme.AttendSuccess
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.Button
+import java.time.LocalDate
 import com.example.ui.theme.LocalAppPalette
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.getAuroraGradient
@@ -144,7 +156,8 @@ fun TimetableScreen(
 
     val currentDaySlots = allSlots
         .filter { it.dayOfWeek == selectedDay }
-        .sortedBy { it.startTime }
+        .sortedBy { ClassTime.parse(it.startTime) }
+    var showScanner by remember { mutableStateOf(false) }
 
     com.example.ui.components.InteractiveAnimatedBackground {
         Column(
@@ -172,20 +185,16 @@ fun TimetableScreen(
                     )
                 }
 
-                FilledTonalButton(
-                    onClick = {
-                        importStatusMessage = null
-                        showJsonImportDialog = true
-                    },
-                    modifier = Modifier.padding(start = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.UploadFile,
-                        contentDescription = "Import JSON",
-                        modifier = Modifier.size(18.dp)
-                    )
+                IconButton(onClick = {
+                    importStatusMessage = null
+                    showJsonImportDialog = true
+                }) {
+                    Icon(Icons.Default.UploadFile, contentDescription = "Import JSON", tint = MaterialTheme.colorScheme.primary)
+                }
+                Button(onClick = { showScanner = true }) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Import JSON")
+                    Text("Scan", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -198,14 +207,17 @@ fun TimetableScreen(
             ) {
                 items(daysOfWeek) { (dayNum, label) ->
                     val isSelected = dayNum == selectedDay
-                    val bg = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+                    val bg by animateColorAsState(
+                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
+                        label = "day_tab"
+                    )
                     val textColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
 
                     Box(
                         modifier = Modifier
+                            .bounceClick { viewModel.setSelectedTimetableDay(dayNum) }
                             .clip(RoundedCornerShape(14.dp))
                             .background(bg)
-                            .clickable { viewModel.setSelectedTimetableDay(dayNum) }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -229,7 +241,8 @@ fun TimetableScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    if (allSlots.isEmpty()) ScanPromoCard(onClick = { showScanner = true })
+                    else GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth().padding(16.dp)
@@ -253,7 +266,7 @@ fun TimetableScreen(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(currentDaySlots) { idx, slot ->
+                    itemsIndexed(currentDaySlots, key = { _, slot -> slot.id }) { idx, slot ->
                         Box(modifier = Modifier.staggeredEntrance(minOf(idx, 6))) {
                         val sub = allSubjects.firstOrNull { it.id == slot.subjectId }
                         val teach = allTeachers.firstOrNull { it.id == slot.teacherId }
@@ -325,6 +338,15 @@ fun TimetableScreen(
                                             fontWeight = FontWeight.Bold
                                         )
 
+                                        if (sub?.isSyllabusComplete(slot.classType, LocalDate.now()) == true) {
+                                            Text(
+                                                text = "🏆 Syllabus complete, reminders off",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AttendSuccess
+                                            )
+                                        }
+
                                         teach?.let { t ->
                                             Text(
                                                 text = "Faculty: ${t.name}",
@@ -390,6 +412,8 @@ fun TimetableScreen(
         ) {
             Icon(imageVector = Icons.Default.Add, contentDescription = "Add Timetable Slot", tint = Color.White)
         }
+
+        if (showScanner) TimetableScanDialog(viewModel, onDismiss = { showScanner = false })
 
         // Slot Editor Dialog
         if (showSlotDialog) {
@@ -538,9 +562,10 @@ fun TimetableScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Replace existing schedule",
+                                text = "Replace current timetable (keeps attendance)",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
                             )
                             Switch(
                                 checked = cleanReplaceImport,
@@ -581,7 +606,7 @@ fun TimetableScreen(
                         enabled = jsonInputText.isNotBlank(),
                         onClick = {
                             scope.launch {
-                                val res = viewModel.importJson(jsonInputText, cleanReplaceImport)
+                                val res = viewModel.importTimetableJson(jsonInputText, cleanReplaceImport)
                                 importStatusMessage = Pair(res.success, res.message)
                                 if (res.success) {
                                     Toast.makeText(context, "Schedule imported successfully!", Toast.LENGTH_SHORT).show()
@@ -615,13 +640,17 @@ fun TimetableSlotEditorDialog(
     onSave: (TimetableSlot) -> Unit
 ) {
     var selectedSubjectId by remember { mutableStateOf(initialSlot?.subjectId ?: subjects.firstOrNull()?.id ?: 0L) }
-    var selectedTeacherId by remember { mutableStateOf(initialSlot?.teacherId ?: teachers.firstOrNull()?.id) }
+    var selectedTeacherId by remember { mutableStateOf(initialSlot?.teacherId) }
     var taName by remember { mutableStateOf(initialSlot?.technicalAssistantName ?: "") }
     var classType by remember { mutableStateOf(initialSlot?.classType ?: ClassType.THEORY) }
-    var room by remember { mutableStateOf(initialSlot?.room ?: "LH-101") }
+    var room by remember { mutableStateOf(initialSlot?.room ?: "") }
     var startTime by remember { mutableStateOf(initialSlot?.startTime ?: "09:00") }
     var endTime by remember { mutableStateOf(initialSlot?.endTime ?: "10:00") }
     var dayOfWeek by remember { mutableIntStateOf(initialSlot?.dayOfWeek ?: defaultDay) }
+
+    val from = ClassTime.parse(startTime)
+    val to = ClassTime.parse(endTime)
+    val validTime = from != null && to != null && to > from
 
     var subjectMenuExpanded by remember { mutableStateOf(false) }
     var teacherMenuExpanded by remember { mutableStateOf(false) }
@@ -739,26 +768,25 @@ fun TimetableSlotEditorDialog(
 
                 // Time Pickers
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = startTime,
-                        onValueChange = { startTime = it },
-                        label = { Text("Start (HH:mm)") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
+                    TimeButton("Starts", startTime, Modifier.weight(1f)) { startTime = it }
                     Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedTextField(
-                        value = endTime,
-                        onValueChange = { endTime = it },
-                        label = { Text("End (HH:mm)") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
+                    TimeButton("Ends", endTime, Modifier.weight(1f)) { endTime = it }
+                }
+                AnimatedVisibility(!validTime) {
+                    Text("The class must end after it starts", color = AttendDanger, style = MaterialTheme.typography.bodySmall)
+                }
+                if (subjects.isEmpty()) {
+                    Text(
+                        "Add a subject first, from the Subjects tab, or scan your timetable.",
+                        color = AttendDanger,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
         },
         confirmButton = {
             TextButton(
+                enabled = validTime && subjects.any { it.id == selectedSubjectId },
                 onClick = {
                     onSave(
                         TimetableSlot(

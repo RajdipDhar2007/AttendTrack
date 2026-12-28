@@ -181,7 +181,6 @@ fun SettingsScreen(
         }
     }
 
-    val isOnline = viewModel.isCloudConnected()
     val latestBackupInfo = remember(cloudBackupResult) { viewModel.getLatestCloudBackupInfo() }
 
     var classRemindersEnabled by remember {
@@ -207,7 +206,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Personalization, themes, cloud sync & backup",
+                    text = "Personalization, themes, reminders & backup",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
                 )
@@ -247,7 +246,11 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
                         Text(
-                            text = "${profile?.year}, ${profile?.semester} | Sec: ${profile?.section} (${profile?.group})",
+                            text = listOfNotNull(
+                                profile?.year, profile?.semester,
+                                profile?.section?.takeIf { it.isNotBlank() }?.let { "Section $it" },
+                                profile?.group
+                            ).filter { it.isNotBlank() }.joinToString(" • "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
@@ -405,7 +408,7 @@ fun SettingsScreen(
                                         AlarmScheduler.scheduleAllUpcomingClassAlarms(context)
                                         Toast.makeText(context, "Class reminders enabled", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        AlarmScheduler.cancelAllClassAlarms(context)
+                                        AlarmScheduler.scheduleAllUpcomingClassAlarms(context) // clears them, since reminders are off
                                         Toast.makeText(context, "Class reminders disabled", Toast.LENGTH_SHORT).show()
                                     }
                                 }
@@ -508,7 +511,7 @@ fun SettingsScreen(
                                 Icon(Icons.Default.CloudDone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Cloud Backup & Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("Backup & Restore", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text("Complete JSON snapshot of all app data", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                                 }
                             }
@@ -517,7 +520,7 @@ fun SettingsScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isOnline) AttendSuccess.copy(alpha = 0.15f) else AttendWarning.copy(alpha = 0.15f))
+                                    .background(AttendSuccess.copy(alpha = 0.15f))
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -525,14 +528,14 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .size(6.dp)
                                             .clip(CircleShape)
-                                            .background(if (isOnline) AttendSuccess else AttendWarning)
+                                            .background(AttendSuccess)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = if (isOnline) "Cloud Ready" else "Vault Cache",
+                                        text = "On this phone",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isOnline) AttendSuccess else AttendWarning
+                                        color = AttendSuccess
                                     )
                                 }
                             }
@@ -555,7 +558,7 @@ fun SettingsScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Latest Cloud Backup: ${info.backupCode}",
+                                            text = "Latest backup: ${info.backupCode}",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary
@@ -612,7 +615,7 @@ fun SettingsScreen(
                                     }
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (isBackingUpToCloud) "Uploading..." else "Cloud Backup",
+                                        text = if (isBackingUpToCloud) "Saving..." else "Back Up Now",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -636,7 +639,7 @@ fun SettingsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Cloud Restore", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                    Text("Restore", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                                 }
                             }
                         }
@@ -805,7 +808,7 @@ fun SettingsScreen(
                                 )
                             )
                             Text(
-                                text = "v2.0 • Powered by Gemini AI & Google Search",
+                                text = "v${com.example.BuildConfig.VERSION_NAME} • Powered by Gemini AI",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                             )
@@ -831,13 +834,13 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CloudDone, contentDescription = null, tint = AttendSuccess)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Cloud Backup Created!", fontWeight = FontWeight.Bold)
+                        Text("Backup Saved!", fontWeight = FontWeight.Bold)
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Your complete academic database, custom subject target percentages, timetable, and preferences are safely packaged in JSON.",
+                            text = "Your complete academic database, custom subject target percentages, timetable, and preferences are saved on this phone. Tap Share to keep a copy in Drive or email: uninstalling the app deletes the copy here.",
                             style = MaterialTheme.typography.bodyMedium
                         )
 
@@ -852,7 +855,7 @@ fun SettingsScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "YOUR CLOUD RECOVERY CODE",
+                                    text = "YOUR RECOVERY CODE",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -867,7 +870,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Use this code to restore on any device anytime",
+                                    text = "Restores this backup on this phone",
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                 )
@@ -900,7 +903,7 @@ fun SettingsScreen(
                         TextButton(onClick = {
                             res.backupCode?.let {
                                 clipboardManager.setText(AnnotatedString(it))
-                                Toast.makeText(context, "Copied Cloud Code: $it", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Copied code: $it", Toast.LENGTH_SHORT).show()
                             }
                         }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -911,7 +914,7 @@ fun SettingsScreen(
                         TextButton(onClick = {
                             val sendIntent = Intent().apply {
                                 action = Intent.ACTION_SEND
-                                putExtra(Intent.EXTRA_SUBJECT, "AttendTrack Cloud Backup (${res.backupCode})")
+                                putExtra(Intent.EXTRA_SUBJECT, "AttendTrack Backup (${res.backupCode})")
                                 putExtra(Intent.EXTRA_TEXT, res.jsonContent)
                                 type = "text/plain"
                             }
@@ -943,20 +946,20 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Restore from Cloud", fontWeight = FontWeight.Bold)
+                        Text("Restore a Backup", fontWeight = FontWeight.Bold)
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Enter your Cloud Backup Recovery Code (e.g., AT-XXXXXX), a cloud JSON URL, or paste the raw JSON bundle:",
+                            text = "Enter a recovery code made on this phone (AT-XXXXXX), a link to a backup file, or paste a shared backup:",
                             style = MaterialTheme.typography.bodySmall
                         )
 
                         OutlinedTextField(
                             value = cloudRestoreInput,
                             onValueChange = { cloudRestoreInput = it },
-                            label = { Text("Backup Code / Cloud URL / JSON") },
+                            label = { Text("Code, link or backup text") },
                             placeholder = { Text("e.g. AT-XXXXXX") },
                             modifier = Modifier.fillMaxWidth(),
                             trailingIcon = {
@@ -1016,7 +1019,7 @@ fun SettingsScreen(
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text("Connecting to Cloud & Restoring...", style = MaterialTheme.typography.bodyMedium)
+                                Text("Restoring...", style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }

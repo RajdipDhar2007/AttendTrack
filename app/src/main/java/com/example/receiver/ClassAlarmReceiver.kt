@@ -8,12 +8,43 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.AttendTrackDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 class ClassAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false)) {
+            showReminder(context, intent, isTest = true)
+            return
+        }
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                if (shouldRemind(context, intent)) showReminder(context, intent, isTest = false)
+                AlarmScheduler.syncClassAlarms(context) // arms this slot again for next week
+            } catch (_: Exception) {
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    /** The alarm may be older than the data: check the class still exists and its syllabus is not finished. */
+    private suspend fun shouldRemind(context: Context, intent: Intent): Boolean {
+        if (!NotificationPreferences.isClassRemindersEnabled(context)) return false
+        val dao = AttendTrackDatabase.getInstance(context).dao()
+        val slot = dao.getSlotById(intent.getLongExtra(AlarmScheduler.EXTRA_SLOT_ID, -1L)) ?: return false
+        val subject = dao.getSubjectById(slot.subjectId) ?: return false
+        val today = LocalDate.now()
+        return slot.dayOfWeek == today.dayOfWeek.value && !subject.isSyllabusComplete(slot.classType, today)
+    }
+
+    private fun showReminder(context: Context, intent: Intent, isTest: Boolean) {
         val slotId = intent.getLongExtra(AlarmScheduler.EXTRA_SLOT_ID, -1L)
         val subjectId = intent.getLongExtra(AlarmScheduler.EXTRA_SUBJECT_ID, -1L)
         val teacherId = intent.getLongExtra(AlarmScheduler.EXTRA_TEACHER_ID, -1L)
@@ -45,6 +76,7 @@ class ClassAlarmReceiver : BroadcastReceiver() {
             putExtra(NotificationActionReceiver.EXTRA_CLASS_TYPE, classType)
             putExtra(NotificationActionReceiver.EXTRA_DATE, todayDate)
             putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, slotId.toInt())
+            putExtra(AlarmScheduler.EXTRA_IS_TEST, isTest)
         }
         val presentPending = PendingIntent.getBroadcast(
             context,
@@ -63,6 +95,7 @@ class ClassAlarmReceiver : BroadcastReceiver() {
             putExtra(NotificationActionReceiver.EXTRA_CLASS_TYPE, classType)
             putExtra(NotificationActionReceiver.EXTRA_DATE, todayDate)
             putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, slotId.toInt())
+            putExtra(AlarmScheduler.EXTRA_IS_TEST, isTest)
         }
         val absentPending = PendingIntent.getBroadcast(
             context,
@@ -81,6 +114,7 @@ class ClassAlarmReceiver : BroadcastReceiver() {
             putExtra(NotificationActionReceiver.EXTRA_CLASS_TYPE, classType)
             putExtra(NotificationActionReceiver.EXTRA_DATE, todayDate)
             putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, slotId.toInt())
+            putExtra(AlarmScheduler.EXTRA_IS_TEST, isTest)
         }
         val cancelPending = PendingIntent.getBroadcast(
             context,

@@ -65,16 +65,16 @@ fun OnboardingScreen(
     viewModel: AttendTrackViewModel,
     onComplete: () -> Unit
 ) {
-    var name by remember { mutableStateOf("Alex Morgan") }
-    var institution by remember { mutableStateOf("Institute of Engineering & Technology") }
-    var department by remember { mutableStateOf("Computer Science & Engineering") }
-    var section by remember { mutableStateOf("Sec-A") }
-    var group by remember { mutableStateOf("G1") }
-    var sessionYear by remember { mutableStateOf("2024-2028") }
+    var name by remember { mutableStateOf("") }
+    var institution by remember { mutableStateOf("") }
+    var department by remember { mutableStateOf("") }
+    var section by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf("") }
+    var sessionYear by remember { mutableStateOf("") }
 
     // Strict 4-Year Curriculum State
-    var selectedYear by remember { mutableStateOf("2nd Year") }
-    var selectedSemester by remember { mutableStateOf("Semester 4") }
+    var selectedYear by remember { mutableStateOf("1st Year") }
+    var selectedSemester by remember { mutableStateOf("Semester 1") }
     var yearDropdownExpanded by remember { mutableStateOf(false) }
     var semesterDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -197,6 +197,7 @@ fun OnboardingScreen(
                         value = name,
                         onValueChange = { name = it },
                         label = { Text("Student Name") },
+                        placeholder = { Text("Your name") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("onboarding_name_input"),
@@ -311,6 +312,7 @@ fun OnboardingScreen(
                             value = section,
                             onValueChange = { section = it },
                             label = { Text("Section") },
+                            placeholder = { Text("A") },
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
@@ -327,6 +329,7 @@ fun OnboardingScreen(
                             value = sessionYear,
                             onValueChange = { sessionYear = it },
                             label = { Text("Session") },
+                            placeholder = { Text("2026-27") },
                             modifier = Modifier.weight(1.2f),
                             singleLine = true
                         )
@@ -376,12 +379,12 @@ fun OnboardingScreen(
                     viewModel.updateProfile(
                         Profile(
                             id = 1,
-                            name = name.ifBlank { "Alex Morgan" },
-                            institution = institution.ifBlank { "Institute of Technology" },
-                            department = department.ifBlank { "Computer Science" },
-                            section = section.ifBlank { "Sec-A" },
-                            group = group.ifBlank { "G1" },
-                            sessionYear = sessionYear.ifBlank { "2024-2028" },
+                            name = name.trim().ifBlank { "Student" },
+                            institution = institution.trim(),
+                            department = department.trim(),
+                            section = section.trim(),
+                            group = group.trim(),
+                            sessionYear = sessionYear.trim(),
                             semester = selectedSemester,
                             year = selectedYear,
                             targetPercentage = targetPercent,

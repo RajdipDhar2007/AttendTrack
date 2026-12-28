@@ -55,6 +55,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         notificationManager?.cancel(notificationId)
 
+        if (intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_TEST, false)) {
+            Toast.makeText(context, "Test only: nothing was recorded", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         // Write directly to Room DB on IO dispatcher
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
