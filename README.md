@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="AttendTrack animated banner" width="100%"/>
+<a href="https://github.com/RajdipDhar2007/AttendTrack/releases/latest"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/hero-still.webp"><img src="docs/art/hero.webp" width="100%" alt="AttendTrack: pastel letters on a teacher's desk, with a phone running the app inside a filling attendance ring. The chalkboard behind asks: can I skip tomorrow?"></picture></a>
 
-<a href="https://github.com/RajdipDhar2007/AttendTrack">
-  <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=22&pause=1000&color=8B5CF6&center=true&vCenter=true&width=700&lines=Track+every+class+in+one+tap+%F0%9F%8E%AF;Know+exactly+how+many+classes+you+can+bunk+%F0%9F%98%8E;Recover+to+your+target+with+a+plan+%F0%9F%93%88;Glassy%2C+animated%2C+and+actually+fun+to+open+%E2%9C%A8" alt="Typing animation"/>
-</a>
+### Track every class in one tap. Know exactly how many you can bunk.
 
-<br/>
+Recover to your target with a plan &nbsp;·&nbsp; Glassy, animated, and actually fun to open
 
 ![Platform](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
@@ -21,9 +19,8 @@
 
 </div>
 
----
-
-## 🎯 Why AttendTrack?
+<a name="-why-attendtrack"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-why-still.webp"><img src="docs/art/title-why.webp" width="100%" alt="Can I skip?: Why AttendTrack"></picture>
 
 > *"Can I skip tomorrow's class?"*  AttendTrack answers that, instantly, with real math.
 
@@ -34,7 +31,10 @@
 | Forgetting to mark classes | Smart reminders with one-tap actions |
 | Messy notebooks | Timetable, exams and study plans in one place |
 
-## 📸 Screenshots
+<a name="-screenshots"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-tour-still.webp"><img src="docs/art/title-tour.webp" width="100%" alt="The tour: Screenshots"></picture>
+
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/show-still.webp"><img src="docs/art/show.webp" width="100%" alt="Three phones on a classroom desk play real AttendTrack screens: dashboard, bunk calculator, settings, study planner and AI copilot"></picture>
 
 <div align="center">
 
@@ -66,7 +66,8 @@
 
 </div>
 
-## ✨ Features
+<a name="-features"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-features-still.webp"><img src="docs/art/title-features.webp" width="100%" alt="Features"></picture>
 
 <table>
 <tr>
@@ -130,7 +131,8 @@
 - Or import a timetable JSON (see [`Rajdip_Dhar_Schedule.json`](Rajdip_Dhar_Schedule.json) for the format) from the Timetable tab.
 - The import brings in subjects, teachers, rooms and weekly slots only. **Attendance and exams start empty**, so you mark every class yourself and add your own exams.
 
-## 🗓️ Demo routines
+<a name="️-demo-routines"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-routines-still.webp"><img src="docs/art/title-routines.webp" width="100%" alt="Demo routines"></picture>
 
 The [`routines/`](routines) folder holds ready-made demo timetables you can import to try the app without typing anything in. They are the **CSE, 1st Year, 1st Semester (2026-27)** class routines at Heritage Institute of Technology, Kolkata.
 
@@ -170,7 +172,8 @@ Pick the file that matches your section and group, then use the JSON timetable i
 - Lab slots can be long (up to 4 hours) and may also list `technical_assistants`.
 - `student.name` is `null` in the demos. Your own name comes from the onboarding page.
 
-## 🧠 How the math works
+<a name="-how-the-math-works"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-math-still.webp"><img src="docs/art/title-math.webp" width="100%" alt="Bunk maths: How the math works"></picture>
 
 ```text
 percentage   = attended / (attended + missed) × 100      (cancelled is ignored)
@@ -188,7 +191,8 @@ flowchart LR
     D --> G[Gemini assistant]
 ```
 
-## 📲 Install in 60 seconds
+<a name="-install-in-60-seconds"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-install-still.webp"><img src="docs/art/title-install.webp" width="100%" alt="Install: Install in 60 seconds"></picture>
 
 1. Download `AttendTrack.apk` from the [latest release](https://github.com/RajdipDhar2007/AttendTrack/releases/latest) (or the project root), or build the debug APK yourself (see below).
 2. Copy it to your phone and open it.
@@ -196,7 +200,8 @@ flowchart LR
 
 > Updating? Try installing over the old version first; your data is kept. If Android says the app conflicts with an existing package, the new APK was signed with a different key: export a backup in Settings, uninstall the old app, install the new one, then import the backup.
 
-## 🛠️ Build from source
+<a name="️-build-from-source"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-build-still.webp"><img src="docs/art/title-build.webp" width="100%" alt="Build it: Build from source"></picture>
 
 **Needs:** a full **JDK 25** (the project's Gradle daemon requires it, and it must include `jlink`; a bare JRE won't work) and the Android SDK. Android Studio is optional and its bundled JBR works.
 
@@ -252,14 +257,16 @@ You can also paste a key inside the app's settings. Never commit `.env` or real 
 
 </details>
 
-## 🔒 Privacy & Security
+<a name="-privacy--security"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-privacy-still.webp"><img src="docs/art/title-privacy.webp" width="100%" alt="Privacy: Privacy & Security"></picture>
 
 - Your data lives **on your device**; there are no accounts, ads or trackers. See [PRIVACY.md](PRIVACY.md).
 - The AI Assistant and timetable scanner are optional; only they send data off-device.
 - Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) and report it privately.
 - The bundled APK is **debug-signed** for personal use. For public distribution, build a release APK/AAB signed with your own keystore.
 
-## 🗂️ Project structure
+<a name="️-project-structure"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-map-still.webp"><img src="docs/art/title-map.webp" width="100%" alt="Structure: Project structure"></picture>
 
 ```text
 .
@@ -299,12 +306,10 @@ Released under the [MIT License](LICENSE) © 2026 Rajdip Dhar.
 
 <div align="center">
 
-<a href="https://github.com/RajdipDhar2007/AttendTrack">
-  <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=18&pause=1200&color=F472B6&center=true&vCenter=true&width=700&lines=%E2%AD%90+One+click+keeps+this+project+alive;Bunk+smart.+Recover+fast.+Never+fall+below+target.;Thanks+for+stopping+by+%F0%9F%92%9C" alt="Footer typing animation"/>
-</a>
+**Bunk smart. Recover fast. Never fall below target.**
 
-<br/>
+<a href="https://github.com/RajdipDhar2007/AttendTrack/stargazers"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/foot-still.webp"><img src="docs/art/foot.webp" width="100%" alt="Mark a star present: chalk-coloured letters and a gold star in the classroom"></picture></a>
 
-<img src="docs/footer.svg" alt="AttendTrack animated footer" width="100%"/>
+<sub>The films on this page are 3D scenes built and path traced in Blender for this README. The screens in them play the app's real screenshots. Models and textures from <a href="https://polyhaven.com">Poly Haven</a> (CC0).</sub>
 
 </div>
