@@ -6,6 +6,8 @@
 
 Recover to your target with a plan &nbsp;·&nbsp; Glassy, animated, and actually fun to open
 
+<a href="https://github.com/RajdipDhar2007/AttendTrack/releases/latest"><img src="docs/art/download.svg" width="330" alt="Download the APK. Free, for Android 8 and newer"></a>
+
 ![Platform](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
